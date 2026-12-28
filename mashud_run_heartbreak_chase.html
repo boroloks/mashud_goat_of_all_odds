@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PORT SYNDICATE: MASHUD</title>
+<style>
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #101820;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+#hud {
+  position: fixed;
+  top: 15px;
+  left: 15px;
+  padding: 14px;
+  background: #101820dd;
+  border: 1px solid #ff9d32;
+  border-radius: 8px;
+  z-index: 2;
+}
+#help {
+  position: fixed;
+  bottom: 12px;
+  left: 12px;
+  background: #101820dd;
+  padding: 10px;
+  font-size: 13px;
+  z-index: 2;
+}
+#mission {
+  color: #ffbd59;
+  font-weight: bold;
+}
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <b>PORT SYNDICATE: MASHUD</b>
+  <p>Cash: $<span id="cash">0</span></p>
+  <p id="mission">Mission: Harbor Pickup</p>
+  <p>Health: <span id="health">100</span></p>
+</div>
+
+<div id="help">
+  WASD: Move | SHIFT: Sprint | SPACE: Jump<br>
+  Reach the glowing checkpoint to complete missions.
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87b8ce);
+scene.fog = new THREE.Fog(0x87b8ce, 35, 150);
+
+const camera = new THREE.PerspectiveCamera(
+  70, window.innerWidth/window.innerHeight, 0.1, 500
+);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x53616b, 2));
+
+const sunlight = new THREE.DirectionalLight(0xffffff, 2);
+sunlight.position.set(20, 40, 20);
+scene.add(sunlight);
+
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(300,300),
+  new THREE.MeshStandardMaterial({color:0x777b70})
+);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -0.1;
+scene.add(ground);
+
+// Harbor water
+const water = new THREE.Mesh(
+  new THREE.PlaneGeometry(300,45),
+  new THREE.MeshStandardMaterial({
+    color:0x176b91,
+    roughness:0.3
+  })
+);
+water.rotation.x = -Math.PI/2;
+water.position.set(0,0,-75);
+scene.add(water);
+
+// Roads
+function box(x,y,z,w,h,d,color) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    new THREE.MeshStandardMaterial({color})
+  );
+  mesh.position.set(x,y,z);
+  scene.add(mesh);
+  return mesh;
+}
+box(0,0.01,0,18,0.05,300,0x303438);
+box(0,0.02,0,0.25,0.06,300,0xffffff);
+
+// Buildings
+for(let i=0;i<35;i++){
+  const x = (i%7)*14-42;
+  const z = Math.floor(i/7)*20-40;
+  const height = 8+Math.random()*18;
+  const color = [0x777d83,0xb0a18d,0x526b75][i%3];
+  box(x,height/2,z,9,height,10,color);
+}
+
+// Player
+const player = new THREE.Group();
+scene.add(player);
+
+const body = new THREE.Mesh(
+  new THREE.BoxGeometry(1.1,1.5,0.6),
+  new THREE.MeshStandardMaterial({color:0x172b46})
+);
+body.position.y=1.6;
+player.add(body);
+
+const orangeLeft = box(0,0,0,0.3,0.8,0.35,0xe87925);
+orangeLeft.position.set(-0.7,1.6,0);
+const orangeRight = box(0,0,0,0.3,0.8,0.35,0xe87925);
+orangeRight.position.set(0.7,1.6,0);
+
+const head = new THREE.Mesh(
+  new THREE.SphereGeometry(0.42,16,16),
+  new THREE.MeshStandardMaterial({color:0xc58d69})
+);
+head.position.y=2.65;
+player.add(head);
+
+const sunglasses = box(0,0,0,0.65,0.12,0.08,0x111111);
+sunglasses.position.set(0,2.72,0.38);
+
+// Checkpoint
+const checkpoint = new THREE.Mesh(
+  new THREE.TorusGeometry(3,0.25,12,48),
+  new THREE.MeshStandardMaterial({
+    color:0xffa329,
+    emissive:0x9c4500
+  })
+);
+checkpoint.position.set(0,1,-25);
+scene.add(checkpoint);
+
+// Car
+const car = new THREE.Group();
+scene.add(car);
+const carBody = box(0,0,0,3,1,5,0xb51f27);
+carBody.position.set(8,0.8,8);
+const carTop = box(0,0,0,2.3,0.8,2.5,0x242b35);
+carTop.position.set(8,1.6,8);
+let driving = false;
+
+// Controls
+const keys = {};
+window.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()] = true;
+  if(e.key.toLowerCase()==="e") driving=!driving;
+});
+window.addEventListener("keyup",e=>{
+  keys[e.key.toLowerCase()] = false;
+});
+
+let cash = 0;
+let missionIndex = 0;
+const missions = [
+  "Harbor Pickup",
+  "Pier Escape",
+  "Boulevard Run",
+  "Syndicate Ambush"
+];
+const rewards = [25000,35000,50000,100000];
+
+function updateMission(){
+  document.getElementById("mission").textContent =
+    "Mission: "+missions[missionIndex];
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  const speed = keys["shift"] ? 0.28 : 0.15;
+
+  if(!driving){
+    if(keys["w"]) player.position.z -= speed;
+    if(keys["s"]) player.position.z += speed;
+    if(keys["a"]) player.position.x -= speed;
+    if(keys["d"]) player.position.x += speed;
+    if(keys[" "]) player.position.y = 0.5;
+    else player.position.y *= 0.8;
+  } else {
+    if(keys["w"]) car.position.z -= speed*2;
+    if(keys["s"]) car.position.z += speed*2;
+    if(keys["a"]) car.position.x -= speed;
+    if(keys["d"]) car.position.x += speed;
+    player.position.copy(car.position);
+  }
+
+  checkpoint.position.y = 1 + Math.sin(Date.now()*0.003)*0.3;
+
+  const distance = player.position.distanceTo(
+    new THREE.Vector3(0,0,-25)
+  );
+
+  if(distance < 4 && missionIndex < missions.length){
+    cash += rewards[missionIndex];
+    document.getElementById("cash").textContent =
+      cash.toLocaleString();
+    missionIndex++;
+    if(missionIndex < missions.length){
+      checkpoint.position.x = (Math.random()-0.5)*25;
+      checkpoint.position.z = -25-missionIndex*18;
+      updateMission();
+    } else {
+      document.getElementById("mission").textContent =
+        "All missions completed!";
+      checkpoint.visible = false;
+    }
+  }
+
+  camera.position.lerp(
+    new THREE.Vector3(
+      player.position.x,
+      player.position.y+7,
+      player.position.z+12
+    ),0.08
+  );
+  camera.lookAt(player.position.x,player.position.y+1,player.position.z);
+
+  renderer.render(scene,camera);
+}
+updateMission();
+animate();
+
+window.addEventListener("resize",()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+</body>
+</html>
